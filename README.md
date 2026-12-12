@@ -31,9 +31,9 @@ Pour le déclenchement, 8 demandes (5 qui doivent déclencher le skill, 3 qui ne
 bash tools/run_declenchement.sh <nom> sonnet 3
 ```
 
-## Rendre votre version
+## Rendre votre variante
 
-Poussez votre dossier sur une branche à votre nom :
+Poussez seulement votre dossier, sur une branche à votre nom. Ne poussez jamais sur `main`.
 
 ```bash
 git switch -c <nom>
