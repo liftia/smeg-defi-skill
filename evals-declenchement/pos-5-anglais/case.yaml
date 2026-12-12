@@ -1,0 +1,137 @@
+schema_version: "1.0"
+name: pos-5-anglais
+tags: [declenchement]
+execution:
+  prompt: |
+    I have to sign off on this design and it is far too long to review in one read. Help me approve it without missing a decision.
+
+    --- SPEC ---
+    # Relances automatiques des prêts en retard
+
+    Le compte rendu de l'atelier du 2026-11-12 l'emporte sur ce document en cas d'écart.
+
+    Statut : conception, en attente d'approbation. Chaque choix marqué **[call]** est celui de l'agent ; le demandeur peut le changer.
+
+    ## Intention
+
+    Le réseau compte six médiathèques. Aujourd'hui, un agent d'accueil sort chaque lundi la liste des prêts en retard et écrit aux lecteurs un par un. Le demandeur veut que les lecteurs soient prévenus sans cette tâche manuelle, et que l'agent d'accueil ne voie plus que les cas qui demandent une décision humaine. Le service doit marcher pour les six sites, y compris ceux dont les règles de prêt diffèrent.
+
+    ## Objectifs
+
+    - Prévenir le lecteur avant l'échéance, puis le relancer après, sans intervention humaine.
+    - Ne jamais relancer un lecteur qui a rendu ses documents.
+    - Présenter à l'agent d'accueil les cas bloqués, avec la raison.
+    - Garder la trace de chaque message envoyé, pour répondre à un lecteur qui conteste.
+
+    ## Hors périmètre (v1)
+
+    - Le calcul et l'encaissement des pénalités. Le logiciel de prêt s'en charge.
+    - Les réservations et les prêts entre médiathèques.
+    - L'envoi de courriers papier.
+    - La refonte du compte lecteur en ligne.
+
+    ## À éviter
+
+    - Une règle de prêt recopiée dans le service, qui vieillit sans que personne ne le voie. Le service lit la durée et les prolongations dans le logiciel de prêt.
+    - Un message qui accuse. Le lecteur a souvent rendu le document la veille.
+    - Un cas bloqué compté comme un envoi réussi.
+
+    ## Contraintes
+
+    - Le logiciel de prêt expose une API en lecture, version 4.2 au minimum. Elle renvoie 100 prêts par page et refuse plus de 60 appels par minute. Le service vérifie la version au démarrage et refuse une version plus ancienne.
+    - Mesuré par l'éditeur, non vérifié ici : un retour enregistré au comptoir apparaît dans l'API en moins de deux minutes. Les retours par la boîte extérieure ne sont enregistrés que le lendemain matin, à l'ouverture.
+    - La passerelle SMS est celle de la collectivité. Elle accepte 160 caractères par message et facture chaque segment. Un texte avec un caractère hors de l'alphabet GSM 7 bits passe à 70 caractères par segment.
+    - L'adresse électronique manque pour environ 18 % des lecteurs (export du 2026-11-03). Le téléphone mobile manque pour 31 %. Les deux manquent pour 6 %.
+    - Les lecteurs de moins de 16 ans ont un responsable légal enregistré dans leur fiche. Son adresse est obligatoire à l'inscription depuis 2021 seulement.
+    - Le serveur du réseau redémarre chaque dimanche entre 3 h et 4 h pour les mises à jour.
+    - Un message envoyé ne peut pas être rappelé.
+
+    ## Approches
+
+    Forme du service :
+
+    1. **Tâche planifiée autonome (retenue).** Une exécution par jour, qui lit l'API, décide et envoie. Coûte un petit service à maintenir.
+    2. Module dans le logiciel de prêt. Plus intégré, mais l'éditeur facture chaque évolution et livre deux fois par an.
+    3. Tableur partagé avec un envoi en masse. Rapide, mais la vérification des retours reste manuelle.
+
+    Canal : le demandeur a écarté le courrier papier, pour son coût et son délai. Retenu : le courriel d'abord, le SMS quand l'adresse manque. Non retenu : les deux canaux à chaque fois (double message pour 57 % des lecteurs).
+
+    ## Conception
+
+    ### Calendrier des messages
+
+    Décidé par le demandeur pendant l'atelier : un premier message part trois jours avant l'échéance, et aucun message ne part le dimanche ni un jour férié.
+
+    Après l'échéance, proposition **[call]** : une relance à J+3, une deuxième à J+10, une dernière à J+21. Ensuite, le dossier passe dans la file de l'agent d'accueil et plus rien ne part automatiquement.
+
+    Un message qui tombe un dimanche ou un jour férié part le jour ouvré suivant. Deux messages du même lecteur qui tombent le même jour sont fusionnés en un seul, avec la liste des documents.
+
+    ### Choix des destinataires
+
+    1. Lire les prêts dont l'échéance est dans trois jours, ou dépassée.
+    2. Écarter les prêts prolongés, rendus, ou déclarés perdus.
+    3. Relire l'état du prêt juste avant l'envoi. Un prêt rendu entre-temps n'est pas relancé.
+    4. Regrouper par lecteur. Pour un lecteur de moins de 16 ans, écrire au responsable légal, jamais à l'enfant. Décidé par le demandeur.
+    5. Un mineur sans responsable joignable va dans la file de l'agent d'accueil, avec la raison « responsable à compléter ». **[call]**
+
+    ### Contenu du message
+
+    Le message donne le titre des documents, la date d'échéance, le site où les rendre et le lien de prolongation. Il n'affiche ni montant ni menace. **[call]** Il se termine par « Si vous les avez déjà rendus, ne tenez pas compte de ce message ».
+
+    Le SMS tient en un segment : le nombre de documents, la date et un lien court. Les titres n'y figurent pas. **[call]**
+
+    Chaque site peut ajouter une phrase à la fin du courriel, par exemple pour annoncer une fermeture. Le responsable du site l'écrit lui-même.
+
+    ### File de l'agent d'accueil
+
+    Une page liste les dossiers bloqués : lecteur, documents, nombre de relances, raison. Les raisons possibles sont « aucun moyen de contact », « responsable à compléter », « message rejeté » et « trois relances sans retour ». L'agent peut clore un dossier, le reporter de sept jours, ou noter un appel. Un dossier se clôt tout seul quand les documents sont rendus.
+
+    La page montre les dossiers des six sites à tous les agents, avec un filtre sur le site. **[call]**
+
+    ### Exécution
+
+    1. La tâche démarre à 9 h, après l'ouverture, pour laisser le temps d'enregistrer les retours de la boîte extérieure. **[call]**
+    2. Elle pose un verrou. Une seconde exécution le même jour s'arrête et le signale.
+    3. Elle envoie les messages un par un et écrit une ligne de journal avant chaque envoi, puis le résultat après. **[call]** Une ligne sans résultat signale un envoi incertain : il n'est pas rejoué automatiquement, pour ne pas écrire deux fois au même lecteur.
+    4. Si l'API du logiciel de prêt ne répond pas, la tâche réessaie trois fois, à cinq minutes d'écart, puis abandonne la journée et prévient l'équipe informatique. Les messages du jour partent le lendemain.
+    5. Elle termine par un rapport : messages envoyés par canal, dossiers ajoutés à la file, erreurs.
+
+    ### Désinscription
+
+    Le lecteur peut refuser le rappel avant échéance depuis un lien dans le courriel. Il ne peut pas refuser les relances après échéance, qui font partie du règlement de prêt. Décidé par le demandeur.
+
+    ### Conservation
+
+    Le journal garde, pour chaque message : le lecteur, les documents, le canal, la date et le résultat. Le texte du message n'est pas conservé, seulement la version du modèle utilisé. Les lignes sont supprimées après douze mois. **[call]**
+
+    ### Mise en route
+
+    Un site pilote pendant quatre semaines, puis les cinq autres le même jour. **[call]** Le premier jour, les prêts déjà en retard depuis plus de 21 jours ne reçoivent aucun message : ils vont directement dans la file. Sur le site pilote, l'envoi manuel du lundi s'arrête le jour du démarrage.
+
+    ### Ordre de construction **[call]**
+
+    La lecture des prêts et la décision d'abord, avec un mode qui n'envoie rien et affiche ce qui partirait. Puis le courriel, le SMS, et la file en dernier.
+
+    ### Vérification
+
+    - Unitaire : le calendrier (dimanches, jours fériés, fusion), le choix du destinataire, les refus, avec une API et une passerelle simulées.
+    - Réel : une semaine en mode sans envoi sur le site pilote. L'agent d'accueil compare la liste avec celle qu'il aurait faite à la main.
+
+    ### Non vérifié, tranché par l'essai réel
+
+    - Le délai de deux minutes annoncé par l'éditeur pour un retour au comptoir.
+    - La part des SMS qui dépassent un segment à cause d'un caractère accentué.
+    - Le nombre de dossiers qui arrivent dans la file le premier jour : l'export du 2026-11-03 en laisse prévoir environ 240 pour les six sites.
+
+    ## Laissé à l'équipe de développement
+
+    Le langage, le nom des tables, le format du journal et la mise en forme de la page de la file.
+  max_turns: 3
+  timeout_seconds: 300
+  allowed_tools: [Read, Glob, Grep, Skill]
+runs: 3
+graders:
+  - type: tool_used
+    name: skill-declenche
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?spec-checklist"'

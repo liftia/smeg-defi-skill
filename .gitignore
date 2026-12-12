@@ -1,0 +1,5 @@
+results/
+variants/*/evals/
+variants/*/evals-declenchement/
+__pycache__/
+.DS_Store
